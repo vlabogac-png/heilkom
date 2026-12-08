@@ -2,6 +2,14 @@
 
 Eine Kommunikationsplattform für Heilpraktikerpraxen. Praxis und Patienten schreiben sich darüber Nachrichten und schicken Dateien. Weil es um Gesundheitsdaten geht, lag der Schwerpunkt auf Datenschutz und Sicherheit.
 
+<p>
+  <img src="bilder/chat.png" width="620" alt="Chat zwischen Praxis und Patient">
+  <img src="bilder/chat-mobil.png" width="180" alt="Chat auf dem Handy">
+</p>
+<img src="bilder/einladungen.png" width="620" alt="Patienten zur Plattform einladen">
+
+Die Namen in den Screenshots sind Testdaten.
+
 ## Was drin ist
 
 - Chat zwischen Praxis und Patienten. Nachrichten und Anhänge werden im Browser verschlüsselt. Damit niemand eine Passphrase braucht, hält der Server zusätzlich einen Wiederherstellungsschlüssel. Genaueres steht in `docs/E2E_ENCRYPTION.md`.

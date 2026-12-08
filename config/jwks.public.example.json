@@ -1,0 +1,12 @@
+{
+  "keys": [
+    {
+      "kty": "RSA",
+      "kid": "replace-with-key-id",
+      "use": "sig",
+      "alg": "RS256",
+      "n": "replace-with-modulus-base64url",
+      "e": "AQAB"
+    }
+  ]
+}

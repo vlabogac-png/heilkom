@@ -1,0 +1,136 @@
+@import url("https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap");
+@import "tailwindcss";
+@config "../../tailwind.config.ts";
+
+@layer base {
+  :root {
+    --background: 220 24% 97%;
+    --foreground: 230 28% 15%;
+    --muted: 220 20% 94%;
+    --muted-foreground: 223 12% 48%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 229 24% 16%;
+    --card: 0 0% 100%;
+    --card-foreground: 230 28% 15%;
+    --border: 220 16% 87%;
+    --input: 220 16% 88%;
+    --ring: 162 61% 26%;
+    --brand-primary: 162 61% 26%;
+    --brand-accent: 217 82% 57%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 220 18% 94%;
+    --secondary-foreground: 229 24% 16%;
+    --accent-foreground: 0 0% 100%;
+    --destructive: 0 74% 52%;
+    --destructive-foreground: 0 0% 100%;
+    --radius: 1rem;
+    --brand-logo: none;
+    --app-height: 100vh;
+  }
+
+  .dark {
+    --background: 224 24% 12%;
+    --foreground: 210 20% 94%;
+    --muted: 223 18% 18%;
+    --muted-foreground: 220 12% 68%;
+    --popover: 224 24% 12%;
+    --popover-foreground: 210 20% 94%;
+    --card: 224 22% 15%;
+    --card-foreground: 210 20% 94%;
+    --border: 222 16% 28%;
+    --input: 222 16% 28%;
+    --secondary: 223 18% 22%;
+    --secondary-foreground: 210 20% 94%;
+    --destructive: 0 70% 47%;
+    --destructive-foreground: 0 0% 100%;
+  }
+
+  * {
+    border-color: hsl(var(--border));
+  }
+
+  body {
+    background-color: hsl(var(--background));
+    color: hsl(var(--foreground));
+    font-family: "Poppins", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    background-image:
+      radial-gradient(circle at 6% -10%, hsl(var(--brand-accent) / 0.06) 0%, transparent 26%),
+      radial-gradient(circle at 98% 4%, hsl(var(--brand-primary) / 0.06) 0%, transparent 30%);
+    min-height: var(--app-height);
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: "Poppins", sans-serif;
+    letter-spacing: -0.025em;
+  }
+}
+
+@supports (height: 100dvh) {
+  :root {
+    --app-height: 100dvh;
+  }
+}
+
+@supports (padding-bottom: env(safe-area-inset-bottom)) {
+  .chat-input-bar {
+    padding-bottom: calc(0.75rem + env(safe-area-inset-bottom));
+  }
+
+  .mobile-bottom-nav {
+    padding-bottom: calc(0.5rem + env(safe-area-inset-bottom));
+  }
+}
+
+@layer components {
+  .app-shell-grid {
+    min-height: 100vh;
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+
+  @media (min-width: 768px) {
+    .app-shell-grid {
+      grid-template-columns: 360px 1fr;
+    }
+  }
+
+  .panel-card {
+    border-radius: calc(var(--radius) - 0.1rem);
+    border-width: 1px;
+    border-style: solid;
+    background-color: hsl(var(--card));
+    color: hsl(var(--card-foreground));
+    box-shadow:
+      0 1px 2px 0 rgb(0 0 0 / 0.05),
+      0 1px 3px 1px rgb(0 0 0 / 0.06);
+  }
+
+}
+
+@media print {
+  body * {
+    visibility: hidden;
+  }
+
+  .dsar-print-root,
+  .dsar-print-root * {
+    visibility: visible;
+  }
+
+  .dsar-print-root {
+    position: absolute;
+    inset: 0;
+    padding: 1rem;
+    background: white;
+    color: black;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+}

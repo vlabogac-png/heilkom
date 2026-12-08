@@ -1,0 +1,244 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    mem_limit: 1536m
+    cpus: "1.0"
+    deploy:
+      resources:
+        limits:
+          memory: 1536M
+          cpus: "1.0"
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-heilkom}
+      POSTGRES_USER: ${POSTGRES_USER:-heilkom}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-heilkom_dev_only_change_me}
+    volumes:
+      - heilkom-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-heilkom} -d ${POSTGRES_DB:-heilkom}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  init-data:
+    image: alpine:3.20
+    restart: "no"
+    command: ["sh", "-lc", "mkdir -p /data/uploads && chown -R 10001:10001 /data"]
+    volumes:
+      - heilkom-data:/data
+
+  mailpit-practitioner:
+    image: axllent/mailpit:v1.27
+    restart: unless-stopped
+    mem_limit: 128m
+    cpus: "0.25"
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+          cpus: "0.25"
+    ports:
+      - "${HEILKOM_MAILPIT_PRACTITIONER_SMTP_PORT:-1025}:1025"
+      - "${HEILKOM_MAILPIT_PRACTITIONER_UI_PORT:-8025}:8025"
+
+  mailpit-patient:
+    image: axllent/mailpit:v1.27
+    restart: unless-stopped
+    mem_limit: 128m
+    cpus: "0.25"
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+          cpus: "0.25"
+    ports:
+      - "${HEILKOM_MAILPIT_PATIENT_SMTP_PORT:-1026}:1025"
+      - "${HEILKOM_MAILPIT_PATIENT_UI_PORT:-8026}:8025"
+
+  api:
+    build: .
+    command: ["python", "-m", "heilkom.server"]
+    restart: unless-stopped
+    mem_limit: 1024m
+    cpus: "1.0"
+    deploy:
+      resources:
+        limits:
+          memory: 1024M
+          cpus: "1.0"
+    environment:
+      HEILKOM_DATABASE_URL: ${HEILKOM_DATABASE_URL:-}
+      HEILKOM_DB_PATH: /data/heilkom.db
+      HEILKOM_HOST: 0.0.0.0
+      HEILKOM_PORT: "8000"
+      HEILKOM_ENV: ${HEILKOM_ENV:-development}
+      HEILKOM_ENCRYPTION_MASTER_KEY_PATH: ${HEILKOM_ENCRYPTION_MASTER_KEY_PATH:-/data/encryption-master-key}
+      HEILKOM_DATA_AT_REST_MODE: ${HEILKOM_DATA_AT_REST_MODE:-}
+      HEILKOM_AUTH_MODE: ${HEILKOM_AUTH_MODE:-HS256}
+      HEILKOM_JWT_SECRET: ${HEILKOM_JWT_SECRET:-}
+      HEILKOM_JWT_ISSUER: ${HEILKOM_JWT_ISSUER:-heilkom}
+      HEILKOM_JWT_AUDIENCE: ${HEILKOM_JWT_AUDIENCE:-heilkom-api}
+      HEILKOM_JWKS_PATH: ${HEILKOM_JWKS_PATH:-}
+      HEILKOM_JWKS_URL: ${HEILKOM_JWKS_URL:-}
+      HEILKOM_JWKS_REFRESH_SECONDS: ${HEILKOM_JWKS_REFRESH_SECONDS:-300}
+      HEILKOM_ALLOW_HEADER_AUTH: ${HEILKOM_ALLOW_HEADER_AUTH:-false}
+      HEILKOM_PRACTITIONER_PURPOSE_OVERRIDE: ${HEILKOM_PRACTITIONER_PURPOSE_OVERRIDE:-}
+      HEILKOM_AUTH_RATE_LIMIT_WINDOW_SECONDS: ${HEILKOM_AUTH_RATE_LIMIT_WINDOW_SECONDS:-60}
+      HEILKOM_AUTH_RATE_LIMIT_MAX_REQUESTS: ${HEILKOM_AUTH_RATE_LIMIT_MAX_REQUESTS:-10}
+      HEILKOM_TRUST_PROXY_HEADERS: ${HEILKOM_TRUST_PROXY_HEADERS:-false}
+      HEILKOM_TRUSTED_PROXY_CIDRS: ${HEILKOM_TRUSTED_PROXY_CIDRS:-127.0.0.1/32,::1/128,172.16.0.0/12}
+      HEILKOM_AUTH_PROVIDER: ${HEILKOM_AUTH_PROVIDER:-keycloak}
+      HEILKOM_OIDC_ISSUER: ${HEILKOM_OIDC_ISSUER:-http://localhost:8081/realms/heilkom}
+      HEILKOM_OIDC_CLIENT_ID: ${HEILKOM_OIDC_CLIENT_ID:-heilkom-web}
+      HEILKOM_OIDC_AUDIENCE: ${HEILKOM_OIDC_AUDIENCE:-heilkom-api}
+      HEILKOM_OIDC_SCOPES: ${HEILKOM_OIDC_SCOPES:-openid profile email}
+      HEILKOM_OIDC_REDIRECT_URI: ${HEILKOM_OIDC_REDIRECT_URI:-http://localhost:8080/auth/callback}
+      HEILKOM_OIDC_LOGOUT_REDIRECT_URI: ${HEILKOM_OIDC_LOGOUT_REDIRECT_URI:-http://localhost:8080/login}
+      HEILKOM_BOOTSTRAP_EMAIL: ${HEILKOM_BOOTSTRAP_EMAIL:-}
+      HEILKOM_BOOTSTRAP_PASSWORD: ${HEILKOM_BOOTSTRAP_PASSWORD:-}
+      HEILKOM_BOOTSTRAP_TENANT_ID: ${HEILKOM_BOOTSTRAP_TENANT_ID:-tenantA}
+      HEILKOM_BOOTSTRAP_ACTOR_ID: ${HEILKOM_BOOTSTRAP_ACTOR_ID:-hpA}
+      HEILKOM_BOOTSTRAP_ROLE: ${HEILKOM_BOOTSTRAP_ROLE:-PRACTITIONER}
+      HEILKOM_BOOTSTRAP_PURPOSE: ${HEILKOM_BOOTSTRAP_PURPOSE:-treatment}
+      HEILKOM_BOOTSTRAP_PATIENT_EMAIL: ${HEILKOM_BOOTSTRAP_PATIENT_EMAIL:-}
+      HEILKOM_BOOTSTRAP_PATIENT_PASSWORD: ${HEILKOM_BOOTSTRAP_PATIENT_PASSWORD:-}
+      HEILKOM_BOOTSTRAP_PATIENT_TENANT_ID: ${HEILKOM_BOOTSTRAP_PATIENT_TENANT_ID:-tenantA}
+      HEILKOM_BOOTSTRAP_PATIENT_ACTOR_ID: ${HEILKOM_BOOTSTRAP_PATIENT_ACTOR_ID:-patientA}
+      HEILKOM_BOOTSTRAP_PATIENT_DISPLAY_NAME: ${HEILKOM_BOOTSTRAP_PATIENT_DISPLAY_NAME:-}
+      HEILKOM_BOOTSTRAP_PATIENT_FIRST_NAME: ${HEILKOM_BOOTSTRAP_PATIENT_FIRST_NAME:-}
+      HEILKOM_BOOTSTRAP_PATIENT_LAST_NAME: ${HEILKOM_BOOTSTRAP_PATIENT_LAST_NAME:-}
+      HEILKOM_DEV_EXPOSE_OTP: ${HEILKOM_DEV_EXPOSE_OTP:-false}
+      HEILKOM_DEV_TOKEN_LOGIN: ${HEILKOM_DEV_TOKEN_LOGIN:-false}
+      HEILKOM_INVITE_BASE_URL: ${HEILKOM_INVITE_BASE_URL:-http://localhost:8080/register}
+      HEILKOM_LOGIN_BASE_URL: ${HEILKOM_LOGIN_BASE_URL:-http://localhost:8080}
+      HEILKOM_REGISTER_BASE_URL: ${HEILKOM_REGISTER_BASE_URL:-http://localhost:8080/register}
+      HEILKOM_UPLOAD_DIR: ${HEILKOM_UPLOAD_DIR:-/data/uploads}
+      HEILKOM_SMTP_HOST: ${HEILKOM_SMTP_HOST:-}
+      HEILKOM_SMTP_PORT: ${HEILKOM_SMTP_PORT:-587}
+      HEILKOM_SMTP_USER: ${HEILKOM_SMTP_USER:-}
+      HEILKOM_SMTP_PASS: ${HEILKOM_SMTP_PASS:-}
+      HEILKOM_SMTP_FROM: ${HEILKOM_SMTP_FROM:-}
+      HEILKOM_SMTP_TLS: ${HEILKOM_SMTP_TLS:-true}
+      HEILKOM_SMTP_PRACTITIONER_HOST: ${HEILKOM_SMTP_PRACTITIONER_HOST:-}
+      HEILKOM_SMTP_PRACTITIONER_PORT: ${HEILKOM_SMTP_PRACTITIONER_PORT:-587}
+      HEILKOM_SMTP_PRACTITIONER_USER: ${HEILKOM_SMTP_PRACTITIONER_USER:-}
+      HEILKOM_SMTP_PRACTITIONER_PASS: ${HEILKOM_SMTP_PRACTITIONER_PASS:-}
+      HEILKOM_SMTP_PRACTITIONER_FROM: ${HEILKOM_SMTP_PRACTITIONER_FROM:-}
+      HEILKOM_SMTP_PRACTITIONER_TLS: ${HEILKOM_SMTP_PRACTITIONER_TLS:-true}
+      HEILKOM_SMTP_PRACTITIONER_RECIPIENTS: ${HEILKOM_SMTP_PRACTITIONER_RECIPIENTS:-}
+      HEILKOM_SMTP_PATIENT_HOST: ${HEILKOM_SMTP_PATIENT_HOST:-}
+      HEILKOM_SMTP_PATIENT_PORT: ${HEILKOM_SMTP_PATIENT_PORT:-587}
+      HEILKOM_SMTP_PATIENT_USER: ${HEILKOM_SMTP_PATIENT_USER:-}
+      HEILKOM_SMTP_PATIENT_PASS: ${HEILKOM_SMTP_PATIENT_PASS:-}
+      HEILKOM_SMTP_PATIENT_FROM: ${HEILKOM_SMTP_PATIENT_FROM:-}
+      HEILKOM_SMTP_PATIENT_TLS: ${HEILKOM_SMTP_PATIENT_TLS:-true}
+      HEILKOM_EMAIL_WEBHOOK_SECRET: ${HEILKOM_EMAIL_WEBHOOK_SECRET:-}
+      HEILKOM_WS_TICKET_TTL_SECONDS: ${HEILKOM_WS_TICKET_TTL_SECONDS:-120}
+    ports:
+      - "${HEILKOM_HTTP_PORT:-8000}:8000"
+    volumes:
+      - heilkom-data:/data
+      - ./config:/config:ro
+    depends_on:
+      init-data:
+        condition: service_completed_successfully
+      db:
+        condition: service_healthy
+      mailpit-practitioner:
+        condition: service_started
+      mailpit-patient:
+        condition: service_started
+
+  worker:
+    build: .
+    command: ["python", "-m", "heilkom.worker"]
+    restart: unless-stopped
+    mem_limit: 512m
+    cpus: "0.5"
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+          cpus: "0.5"
+    environment:
+      HEILKOM_ENV: ${HEILKOM_ENV:-development}
+      HEILKOM_ENCRYPTION_MASTER_KEY_PATH: ${HEILKOM_ENCRYPTION_MASTER_KEY_PATH:-/data/encryption-master-key}
+      HEILKOM_DATA_AT_REST_MODE: ${HEILKOM_DATA_AT_REST_MODE:-}
+      HEILKOM_DATABASE_URL: ${HEILKOM_DATABASE_URL:-}
+      HEILKOM_DB_PATH: /data/heilkom.db
+      HEILKOM_RETENTION_INTERVAL_SECONDS: ${HEILKOM_RETENTION_INTERVAL_SECONDS:-300}
+    volumes:
+      - heilkom-data:/data
+    depends_on:
+      init-data:
+        condition: service_completed_successfully
+      db:
+        condition: service_healthy
+      api:
+        condition: service_started
+
+  backup:
+    build:
+      context: .
+      dockerfile: infra/backup/Dockerfile
+    restart: unless-stopped
+    mem_limit: 256m
+    cpus: "0.25"
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+          cpus: "0.25"
+    environment:
+      HEILKOM_ENV: ${HEILKOM_ENV:-development}
+      HEILKOM_DATA_AT_REST_MODE: ${HEILKOM_DATA_AT_REST_MODE:-}
+      HEILKOM_BACKUP_DIR_ENCRYPTED: ${HEILKOM_BACKUP_DIR_ENCRYPTED:-false}
+      POSTGRES_HOST: db
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: ${POSTGRES_DB:-heilkom}
+      POSTGRES_USER: ${POSTGRES_USER:-heilkom}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-heilkom_dev_only_change_me}
+      HEILKOM_BACKUP_INTERVAL_SECONDS: ${HEILKOM_BACKUP_INTERVAL_SECONDS:-86400}
+      HEILKOM_BACKUP_RETENTION_DAYS: ${HEILKOM_BACKUP_RETENTION_DAYS:-14}
+      HEILKOM_BACKUP_DIR: ${HEILKOM_BACKUP_DIR:-/backups}
+      HEILKOM_BACKUP_S3_BUCKET: ${HEILKOM_BACKUP_S3_BUCKET:-}
+      HEILKOM_BACKUP_S3_PREFIX: ${HEILKOM_BACKUP_S3_PREFIX:-}
+      HEILKOM_BACKUP_S3_SSE: ${HEILKOM_BACKUP_S3_SSE:-AES256}
+      HEILKOM_BACKUP_S3_REGION: ${HEILKOM_BACKUP_S3_REGION:-}
+      HEILKOM_BACKUP_S3_ENDPOINT_URL: ${HEILKOM_BACKUP_S3_ENDPOINT_URL:-}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      AWS_REGION: ${HEILKOM_BACKUP_S3_REGION:-}
+      AWS_DEFAULT_REGION: ${HEILKOM_BACKUP_S3_REGION:-}
+      AWS_ENDPOINT_URL: ${HEILKOM_BACKUP_S3_ENDPOINT_URL:-}
+    volumes:
+      - heilkom-backups:/backups
+    depends_on:
+      db:
+        condition: service_healthy
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+    restart: unless-stopped
+    mem_limit: 256m
+    cpus: "0.25"
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+          cpus: "0.25"
+    ports:
+      - "${HEILKOM_WEB_PORT:-8080}:8080"
+    environment:
+      HEILKOM_API_SCHEME: ${HEILKOM_WEB_API_SCHEME:-http}
+      HEILKOM_API_UPSTREAM: ${HEILKOM_WEB_API_UPSTREAM:-api:8000}
+    depends_on:
+      api:
+        condition: service_started
+
+volumes:
+  heilkom-data:
+  heilkom-postgres:
+  heilkom-backups:

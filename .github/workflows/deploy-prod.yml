@@ -1,0 +1,109 @@
+name: Deploy Production
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Release-Tag (v*) fuer den Deploy, z.B. v1.2.3"
+        required: true
+        default: "v0.0.0"
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      AWS_REGION: ${{ secrets.PROD_AWS_REGION }}
+      ECR_API_REPOSITORY: ${{ secrets.PROD_ECR_API_REPOSITORY }}
+      ECR_WEB_REPOSITORY: ${{ secrets.PROD_ECR_WEB_REPOSITORY }}
+      PROD_ECS_CLUSTER: ${{ secrets.PROD_ECS_CLUSTER }}
+      PROD_ECS_SERVICE_API: ${{ secrets.PROD_ECS_SERVICE_API }}
+      PROD_ECS_SERVICE_WEB: ${{ secrets.PROD_ECS_SERVICE_WEB }}
+      PROD_ECS_SERVICE_WORKER: ${{ secrets.PROD_ECS_SERVICE_WORKER }}
+      HEILKOM_SMOKE_BASE_URL: ${{ secrets.PROD_SMOKE_BASE_URL }}
+      HEILKOM_SMOKE_BEARER: ${{ secrets.PROD_SMOKE_BEARER }}
+    steps:
+      - name: Validate release tag input
+        id: validate_tag
+        run: |
+          REF="${{ inputs.ref }}"
+          if [[ "${REF}" =~ ^refs/tags/v[0-9].* ]]; then
+            TAG="${REF#refs/tags/}"
+          elif [[ "${REF}" =~ ^v[0-9].* ]]; then
+            TAG="${REF}"
+          else
+            echo "error: deploy-prod only accepts release tags matching v* (or refs/tags/v*)" >&2
+            exit 1
+          fi
+          echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
+
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ steps.validate_tag.outputs.tag }}
+          fetch-depth: 0
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-region: ${{ env.AWS_REGION }}
+          aws-access-key-id: ${{ secrets.PROD_AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.PROD_AWS_SECRET_ACCESS_KEY }}
+
+      - name: Login to ECR
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and push backend image
+        env:
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          docker build -t "$ECR_API_REPOSITORY:prod-$IMAGE_TAG" .
+          docker tag "$ECR_API_REPOSITORY:prod-$IMAGE_TAG" "$ECR_API_REPOSITORY:prod-latest"
+          docker push "$ECR_API_REPOSITORY:prod-$IMAGE_TAG"
+          docker push "$ECR_API_REPOSITORY:prod-latest"
+
+      - name: Build and push frontend image
+        env:
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          docker build -t "$ECR_WEB_REPOSITORY:prod-$IMAGE_TAG" -f Dockerfile.web .
+          docker tag "$ECR_WEB_REPOSITORY:prod-$IMAGE_TAG" "$ECR_WEB_REPOSITORY:prod-latest"
+          docker push "$ECR_WEB_REPOSITORY:prod-$IMAGE_TAG"
+          docker push "$ECR_WEB_REPOSITORY:prod-latest"
+
+      - name: Store current ECS task definitions for rollback
+        run: |
+          echo "PREV_API_TASK_DEF=$(aws ecs describe-services --cluster \"$PROD_ECS_CLUSTER\" --services \"$PROD_ECS_SERVICE_API\" --query 'services[0].taskDefinition' --output text)" >> "$GITHUB_ENV"
+          echo "PREV_WEB_TASK_DEF=$(aws ecs describe-services --cluster \"$PROD_ECS_CLUSTER\" --services \"$PROD_ECS_SERVICE_WEB\" --query 'services[0].taskDefinition' --output text)" >> "$GITHUB_ENV"
+          echo "PREV_WORKER_TASK_DEF=$(aws ecs describe-services --cluster \"$PROD_ECS_CLUSTER\" --services \"$PROD_ECS_SERVICE_WORKER\" --query 'services[0].taskDefinition' --output text)" >> "$GITHUB_ENV"
+
+      - name: Deploy services (migrations are startup-driven)
+        run: |
+          aws ecs update-service --cluster "$PROD_ECS_CLUSTER" --service "$PROD_ECS_SERVICE_API" --force-new-deployment >/dev/null
+          aws ecs update-service --cluster "$PROD_ECS_CLUSTER" --service "$PROD_ECS_SERVICE_WEB" --force-new-deployment >/dev/null
+          aws ecs update-service --cluster "$PROD_ECS_CLUSTER" --service "$PROD_ECS_SERVICE_WORKER" --force-new-deployment >/dev/null
+          aws ecs wait services-stable --cluster "$PROD_ECS_CLUSTER" --services "$PROD_ECS_SERVICE_API" "$PROD_ECS_SERVICE_WEB" "$PROD_ECS_SERVICE_WORKER"
+
+      - name: Production smoke checks
+        run: ./scripts/staging_smoke.sh
+
+      - name: Rollback ECS services on deploy failure
+        if: failure()
+        run: |
+          if [ -n "${PREV_API_TASK_DEF:-}" ] && [ "$PREV_API_TASK_DEF" != "None" ]; then
+            aws ecs update-service --cluster "$PROD_ECS_CLUSTER" --service "$PROD_ECS_SERVICE_API" --task-definition "$PREV_API_TASK_DEF" >/dev/null
+          fi
+          if [ -n "${PREV_WEB_TASK_DEF:-}" ] && [ "$PREV_WEB_TASK_DEF" != "None" ]; then
+            aws ecs update-service --cluster "$PROD_ECS_CLUSTER" --service "$PROD_ECS_SERVICE_WEB" --task-definition "$PREV_WEB_TASK_DEF" >/dev/null
+          fi
+          if [ -n "${PREV_WORKER_TASK_DEF:-}" ] && [ "$PREV_WORKER_TASK_DEF" != "None" ]; then
+            aws ecs update-service --cluster "$PROD_ECS_CLUSTER" --service "$PROD_ECS_SERVICE_WORKER" --task-definition "$PREV_WORKER_TASK_DEF" >/dev/null
+          fi
+          aws ecs wait services-stable --cluster "$PROD_ECS_CLUSTER" --services "$PROD_ECS_SERVICE_API" "$PROD_ECS_SERVICE_WEB" "$PROD_ECS_SERVICE_WORKER"

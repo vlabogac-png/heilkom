@@ -1,0 +1,103 @@
+name: Deploy Staging
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main')
+    runs-on: ubuntu-latest
+    env:
+      AWS_REGION: ${{ secrets.STAGING_AWS_REGION }}
+      ECR_API_REPOSITORY: ${{ secrets.STAGING_ECR_API_REPOSITORY }}
+      ECR_WEB_REPOSITORY: ${{ secrets.STAGING_ECR_WEB_REPOSITORY }}
+      STAGING_ECS_CLUSTER: ${{ secrets.STAGING_ECS_CLUSTER }}
+      STAGING_ECS_SERVICE_API: ${{ secrets.STAGING_ECS_SERVICE_API }}
+      STAGING_ECS_SERVICE_WEB: ${{ secrets.STAGING_ECS_SERVICE_WEB }}
+      STAGING_ECS_SERVICE_WORKER: ${{ secrets.STAGING_ECS_SERVICE_WORKER }}
+      HEILKOM_SMOKE_BASE_URL: ${{ secrets.STAGING_SMOKE_BASE_URL }}
+      HEILKOM_SMOKE_BEARER: ${{ secrets.STAGING_SMOKE_BEARER }}
+      HEILKOM_SMOKE_EMAIL: ${{ secrets.STAGING_SMOKE_EMAIL }}
+      HEILKOM_SMOKE_PASSWORD: ${{ secrets.STAGING_SMOKE_PASSWORD }}
+      HEILKOM_SMOKE_OTP: ${{ secrets.STAGING_SMOKE_OTP }}
+      HEILKOM_SMOKE_INSECURE_TLS: ${{ secrets.STAGING_SMOKE_INSECURE_TLS }}
+    steps:
+      - name: Checkout main SHA from CI run
+        if: github.event_name == 'workflow_run'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+
+      - name: Checkout branch (manual run)
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-region: ${{ env.AWS_REGION }}
+          aws-access-key-id: ${{ secrets.STAGING_AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.STAGING_AWS_SECRET_ACCESS_KEY }}
+
+      - name: Login to ECR
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and push backend image
+        env:
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          docker build -t "$ECR_API_REPOSITORY:staging-$IMAGE_TAG" .
+          docker tag "$ECR_API_REPOSITORY:staging-$IMAGE_TAG" "$ECR_API_REPOSITORY:staging-latest"
+          docker push "$ECR_API_REPOSITORY:staging-$IMAGE_TAG"
+          docker push "$ECR_API_REPOSITORY:staging-latest"
+
+      - name: Build and push frontend image
+        env:
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          docker build -t "$ECR_WEB_REPOSITORY:staging-$IMAGE_TAG" -f Dockerfile.web .
+          docker tag "$ECR_WEB_REPOSITORY:staging-$IMAGE_TAG" "$ECR_WEB_REPOSITORY:staging-latest"
+          docker push "$ECR_WEB_REPOSITORY:staging-$IMAGE_TAG"
+          docker push "$ECR_WEB_REPOSITORY:staging-latest"
+
+      - name: Store current ECS task definitions for rollback
+        run: |
+          echo "PREV_API_TASK_DEF=$(aws ecs describe-services --cluster \"$STAGING_ECS_CLUSTER\" --services \"$STAGING_ECS_SERVICE_API\" --query 'services[0].taskDefinition' --output text)" >> "$GITHUB_ENV"
+          echo "PREV_WEB_TASK_DEF=$(aws ecs describe-services --cluster \"$STAGING_ECS_CLUSTER\" --services \"$STAGING_ECS_SERVICE_WEB\" --query 'services[0].taskDefinition' --output text)" >> "$GITHUB_ENV"
+          echo "PREV_WORKER_TASK_DEF=$(aws ecs describe-services --cluster \"$STAGING_ECS_CLUSTER\" --services \"$STAGING_ECS_SERVICE_WORKER\" --query 'services[0].taskDefinition' --output text)" >> "$GITHUB_ENV"
+
+      - name: Deploy services (migrations are startup-driven)
+        run: |
+          aws ecs update-service --cluster "$STAGING_ECS_CLUSTER" --service "$STAGING_ECS_SERVICE_API" --force-new-deployment >/dev/null
+          aws ecs update-service --cluster "$STAGING_ECS_CLUSTER" --service "$STAGING_ECS_SERVICE_WEB" --force-new-deployment >/dev/null
+          aws ecs update-service --cluster "$STAGING_ECS_CLUSTER" --service "$STAGING_ECS_SERVICE_WORKER" --force-new-deployment >/dev/null
+          aws ecs wait services-stable --cluster "$STAGING_ECS_CLUSTER" --services "$STAGING_ECS_SERVICE_API" "$STAGING_ECS_SERVICE_WEB" "$STAGING_ECS_SERVICE_WORKER"
+
+      - name: Staging smoke checks
+        run: ./scripts/staging_smoke.sh
+
+      - name: Rollback ECS services on deploy failure
+        if: failure()
+        run: |
+          if [ -n "${PREV_API_TASK_DEF:-}" ] && [ "$PREV_API_TASK_DEF" != "None" ]; then
+            aws ecs update-service --cluster "$STAGING_ECS_CLUSTER" --service "$STAGING_ECS_SERVICE_API" --task-definition "$PREV_API_TASK_DEF" >/dev/null
+          fi
+          if [ -n "${PREV_WEB_TASK_DEF:-}" ] && [ "$PREV_WEB_TASK_DEF" != "None" ]; then
+            aws ecs update-service --cluster "$STAGING_ECS_CLUSTER" --service "$STAGING_ECS_SERVICE_WEB" --task-definition "$PREV_WEB_TASK_DEF" >/dev/null
+          fi
+          if [ -n "${PREV_WORKER_TASK_DEF:-}" ] && [ "$PREV_WORKER_TASK_DEF" != "None" ]; then
+            aws ecs update-service --cluster "$STAGING_ECS_CLUSTER" --service "$STAGING_ECS_SERVICE_WORKER" --task-definition "$PREV_WORKER_TASK_DEF" >/dev/null
+          fi
+          aws ecs wait services-stable --cluster "$STAGING_ECS_CLUSTER" --services "$STAGING_ECS_SERVICE_API" "$STAGING_ECS_SERVICE_WEB" "$STAGING_ECS_SERVICE_WORKER"

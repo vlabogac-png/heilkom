@@ -11,8 +11,8 @@ dependencies = [
     "fastapi>=0.115,<1.0",
     "uvicorn[standard]>=0.30,<1.0",
     "python-multipart>=0.0.9,<1.0",
-    "pillow>=12.1.1,<13.0",
-    "cryptography>=46.0.5,<47.0",
+    "pillow>=13.0,<14.0",
+    "cryptography>=50.0,<52.0",
     "boto3>=1.35,<2.0",
     "prometheus-client>=0.21,<1.0",
 ]
